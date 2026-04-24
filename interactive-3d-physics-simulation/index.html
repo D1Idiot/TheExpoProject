@@ -1,0 +1,970 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>3D Physics Engine</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --ui-bg: rgba(10, 12, 20, 0.88);
+      --ui-border: rgba(100, 140, 255, 0.25);
+      --accent: #5b8cff;
+      --accent2: #a78bfa;
+      --danger: #f87171;
+      --success: #34d399;
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --panel-radius: 14px;
+      --shadow: 0 8px 32px rgba(0,0,0,0.5);
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: #050810;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      color: var(--text);
+    }
+
+    #canvas-container { position: fixed; inset: 0; z-index: 0; }
+    canvas { display: block; }
+
+    /* ===== PASSWORD MODAL ===== */
+    #pw-overlay {
+      position: fixed; inset: 0; z-index: 9999;
+      background: radial-gradient(ellipse at 50% 40%, #0d1230 0%, #050810 100%);
+      display: flex; align-items: center; justify-content: center;
+    }
+    #pw-box {
+      background: var(--ui-bg);
+      border: 1px solid var(--ui-border);
+      border-radius: 20px;
+      padding: 44px 40px 36px;
+      width: min(400px, 92vw);
+      box-shadow: var(--shadow), 0 0 80px rgba(91,140,255,0.15);
+      text-align: center;
+      backdrop-filter: blur(20px);
+    }
+    #pw-box .logo {
+      font-size: 2.8rem; margin-bottom: 8px;
+      filter: drop-shadow(0 0 12px rgba(91,140,255,0.7));
+    }
+    #pw-box h1 {
+      font-size: 1.35rem; font-weight: 700; letter-spacing: 0.04em;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      margin-bottom: 6px;
+    }
+    #pw-box p { color: var(--text-muted); font-size: 0.85rem; margin-bottom: 28px; }
+    #pw-input {
+      width: 100%; padding: 13px 16px;
+      background: rgba(255,255,255,0.06); border: 1px solid var(--ui-border);
+      border-radius: 10px; color: var(--text); font-size: 1rem;
+      outline: none; transition: border-color 0.2s, box-shadow 0.2s;
+      letter-spacing: 0.1em; margin-bottom: 14px;
+    }
+    #pw-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(91,140,255,0.2); }
+    #pw-input.error { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(248,113,113,0.2); animation: shake 0.4s; }
+    @keyframes shake {
+      0%,100%{transform:translateX(0)} 20%{transform:translateX(-8px)} 60%{transform:translateX(8px)}
+    }
+    #pw-btn {
+      width: 100%; padding: 13px; border: none; border-radius: 10px; cursor: pointer;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff; font-size: 1rem; font-weight: 600;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+    #pw-btn:hover { opacity: 0.92; }
+    #pw-btn:active { transform: scale(0.98); }
+    #pw-err { color: var(--danger); font-size: 0.82rem; margin-top: 10px; min-height: 18px; }
+
+    /* ===== HEADER ===== */
+    #header {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+      display: flex; align-items: center; gap: 12px;
+      padding: 12px 20px;
+      background: linear-gradient(180deg, rgba(5,8,16,0.95) 0%, transparent 100%);
+      pointer-events: none;
+    }
+    #header .dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--success); box-shadow: 0 0 8px var(--success);
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+    #header h2 { font-size: 1rem; font-weight: 600; letter-spacing: 0.08em; color: var(--text-muted); }
+    #obj-count { margin-left: auto; font-size: 0.8rem; color: var(--text-muted);
+      background: rgba(255,255,255,0.06); padding: 4px 12px; border-radius: 20px; border: 1px solid var(--ui-border); }
+
+    /* ===== SPAWN PANEL ===== */
+    #spawn-panel {
+      position: fixed; top: 60px; right: 16px; z-index: 200;
+      width: 220px;
+      background: var(--ui-bg);
+      border: 1px solid var(--ui-border);
+      border-radius: var(--panel-radius);
+      padding: 16px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(20px);
+    }
+    #spawn-panel h3 {
+      font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em;
+      text-transform: uppercase; color: var(--accent); margin-bottom: 14px;
+      display: flex; align-items: center; gap: 6px;
+    }
+    #spawn-panel h3::before { content:''; flex:1; height:1px; background: var(--ui-border); }
+    #spawn-panel h3::after  { content:''; flex:1; height:1px; background: var(--ui-border); }
+
+    .form-row { margin-bottom: 11px; }
+    .form-row label { display: block; font-size: 0.72rem; color: var(--text-muted); margin-bottom: 5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+    .form-row select, .form-row input[type=range], .form-row input[type=color] {
+      width: 100%;
+    }
+    select {
+      background: rgba(255,255,255,0.06); border: 1px solid var(--ui-border);
+      border-radius: 8px; color: var(--text); font-size: 0.88rem; padding: 7px 10px;
+      outline: none; cursor: pointer; appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 10px center; padding-right: 30px;
+    }
+    select:focus { border-color: var(--accent); }
+    input[type=range] {
+      -webkit-appearance: none; appearance: none; height: 5px;
+      background: rgba(255,255,255,0.12); border-radius: 99px; outline: none;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      cursor: pointer; box-shadow: 0 0 6px rgba(91,140,255,0.5);
+    }
+    .range-val { float: right; font-size: 0.78rem; color: var(--accent); font-weight: 700; }
+    input[type=color] {
+      height: 36px; border: 1px solid var(--ui-border); border-radius: 8px;
+      background: rgba(255,255,255,0.06); padding: 3px; cursor: pointer;
+    }
+    .color-presets { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+    .color-preset {
+      width: 22px; height: 22px; border-radius: 50%; cursor: pointer; border: 2px solid transparent;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+    .color-preset:hover, .color-preset.active { transform: scale(1.2); border-color: #fff; }
+
+    #spawn-btn {
+      width: 100%; padding: 11px; border: none; border-radius: 10px; cursor: pointer;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff; font-size: 0.9rem; font-weight: 700; letter-spacing: 0.05em;
+      transition: opacity 0.2s, transform 0.1s, box-shadow 0.2s;
+      box-shadow: 0 4px 16px rgba(91,140,255,0.35);
+      margin-top: 6px;
+    }
+    #spawn-btn:hover { opacity: 0.9; box-shadow: 0 4px 24px rgba(91,140,255,0.55); }
+    #spawn-btn:active { transform: scale(0.97); }
+
+    #clear-btn {
+      width: 100%; padding: 8px; border: 1px solid rgba(248,113,113,0.35); border-radius: 10px; cursor: pointer;
+      background: rgba(248,113,113,0.1); color: var(--danger); font-size: 0.82rem; font-weight: 600;
+      transition: background 0.2s; margin-top: 8px;
+    }
+    #clear-btn:hover { background: rgba(248,113,113,0.2); }
+
+    /* ===== INFO PANEL ===== */
+    #info-panel {
+      position: fixed; bottom: 16px; right: 16px; z-index: 200;
+      width: 220px;
+      background: var(--ui-bg);
+      border: 1px solid var(--ui-border);
+      border-radius: var(--panel-radius);
+      padding: 16px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(20px);
+      transition: opacity 0.3s, transform 0.3s;
+      opacity: 0; transform: translateY(10px); pointer-events: none;
+    }
+    #info-panel.visible { opacity: 1; transform: translateY(0); pointer-events: all; }
+    #info-panel h3 {
+      font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em;
+      text-transform: uppercase; color: var(--accent2); margin-bottom: 12px;
+    }
+    .info-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .info-label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .info-val { font-size: 0.82rem; color: var(--text); font-weight: 600; }
+    .info-badge {
+      font-size: 0.72rem; padding: 2px 10px; border-radius: 99px; font-weight: 700;
+      background: rgba(91,140,255,0.18); color: var(--accent); border: 1px solid rgba(91,140,255,0.3);
+    }
+    #info-close {
+      position: absolute; top: 10px; right: 12px;
+      background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 1.1rem;
+      padding: 2px 6px; border-radius: 6px; transition: color 0.2s;
+    }
+    #info-close:hover { color: var(--danger); }
+
+    /* Edit controls in info panel */
+    .edit-section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ui-border); }
+    .edit-section label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 4px; }
+    .edit-section select, .edit-section input { width: 100%; margin-bottom: 8px; }
+    #apply-edit-btn {
+      width: 100%; padding: 8px; border: none; border-radius: 8px; cursor: pointer;
+      background: linear-gradient(135deg, var(--accent2), var(--accent));
+      color: #fff; font-size: 0.82rem; font-weight: 700;
+      transition: opacity 0.2s;
+    }
+    #apply-edit-btn:hover { opacity: 0.85; }
+    #explode-btn {
+      width: 100%; padding: 7px; border: 1px solid rgba(248,113,113,0.4); border-radius: 8px; cursor: pointer;
+      background: rgba(248,113,113,0.12); color: var(--danger); font-size: 0.8rem; font-weight: 600;
+      transition: background 0.2s; margin-top: 4px;
+    }
+    #explode-btn:hover { background: rgba(248,113,113,0.25); }
+
+    /* ===== CONTROLS HINT ===== */
+    #hint {
+      position: fixed; bottom: 16px; left: 16px; z-index: 100;
+      font-size: 0.72rem; color: var(--text-muted);
+      background: var(--ui-bg); border: 1px solid var(--ui-border);
+      padding: 10px 14px; border-radius: 10px;
+      line-height: 1.7; backdrop-filter: blur(12px);
+    }
+    #hint kbd {
+      background: rgba(255,255,255,0.1); border: 1px solid var(--ui-border);
+      border-radius: 4px; padding: 1px 5px; font-family: monospace; font-size: 0.68rem;
+    }
+
+    /* ===== PERF ===== */
+    #perf {
+      position: fixed; top: 50px; left: 16px; z-index: 100;
+      font-size: 0.7rem; color: var(--text-muted);
+      background: var(--ui-bg); border: 1px solid var(--ui-border);
+      padding: 6px 12px; border-radius: 8px; backdrop-filter: blur(12px);
+      line-height: 1.8;
+    }
+    #perf span { color: var(--success); font-weight: 700; }
+
+    /* ===== HIGHLIGHT OUTLINE ===== */
+    .selected-glow { outline: 2px solid var(--accent2); }
+
+    @media (max-width: 600px) {
+      #spawn-panel, #info-panel { width: 180px; }
+      #hint { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- PASSWORD OVERLAY -->
+<div id="pw-overlay">
+  <div id="pw-box">
+    <div class="logo">⚛️</div>
+    <h1>Physics Engine</h1>
+    <p>Enter password to access the simulation</p>
+    <input type="password" id="pw-input" placeholder="Password" autocomplete="off" />
+    <button id="pw-btn">Unlock</button>
+    <div id="pw-err"></div>
+  </div>
+</div>
+
+<!-- MAIN UI (hidden until unlocked) -->
+<div id="main-ui" style="display:none">
+  <div id="canvas-container"></div>
+
+  <div id="header">
+    <div class="dot"></div>
+    <h2>3D PHYSICS ENGINE</h2>
+    <div id="obj-count">Objects: 0 / 50</div>
+  </div>
+
+  <div id="perf">FPS: <span id="fps-val">60</span> &nbsp; Δt: <span id="dt-val">0</span>ms</div>
+
+  <!-- SPAWN PANEL -->
+  <div id="spawn-panel">
+    <h3>Spawn</h3>
+    <div class="form-row">
+      <label>Shape</label>
+      <select id="shape-sel">
+        <option value="cube">Cube</option>
+        <option value="sphere">Sphere</option>
+        <option value="cylinder">Cylinder</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <label>Size <span class="range-val" id="size-val">1.0</span></label>
+      <input type="range" id="size-range" min="0.3" max="2.5" step="0.1" value="1.0" />
+    </div>
+    <div class="form-row">
+      <label>Mass <span class="range-val" id="mass-val">1.0</span></label>
+      <input type="range" id="mass-range" min="0.5" max="10" step="0.5" value="1.0" />
+    </div>
+    <div class="form-row">
+      <label>Color</label>
+      <input type="color" id="color-pick" value="#5b8cff" />
+      <div class="color-presets" id="color-presets"></div>
+    </div>
+    <div class="form-row">
+      <label>Material</label>
+      <select id="mat-sel">
+        <option value="standard">Standard</option>
+        <option value="metal">Metal</option>
+        <option value="glass">Glass</option>
+        <option value="rubber">Rubber</option>
+        <option value="glow">Glow</option>
+      </select>
+    </div>
+    <button id="spawn-btn">⊕ Spawn Object</button>
+    <button id="clear-btn">✕ Clear All</button>
+  </div>
+
+  <!-- INFO PANEL -->
+  <div id="info-panel">
+    <button id="info-close">✕</button>
+    <h3>Object Info</h3>
+    <div class="info-row">
+      <span class="info-label">Shape</span>
+      <span class="info-val info-badge" id="info-shape">—</span>
+    </div>
+    <div class="info-row">
+      <span class="info-label">Mass</span>
+      <span class="info-val" id="info-mass">—</span>
+    </div>
+    <div class="info-row">
+      <span class="info-label">Material</span>
+      <span class="info-val" id="info-mat">—</span>
+    </div>
+    <div class="info-row">
+      <span class="info-label">Size</span>
+      <span class="info-val" id="info-size">—</span>
+    </div>
+    <div class="info-row">
+      <span class="info-label">Velocity</span>
+      <span class="info-val" id="info-vel">—</span>
+    </div>
+    <div class="edit-section">
+      <label>Change Color</label>
+      <input type="color" id="edit-color" value="#5b8cff" />
+      <label>Change Material</label>
+      <select id="edit-mat">
+        <option value="standard">Standard</option>
+        <option value="metal">Metal</option>
+        <option value="glass">Glass</option>
+        <option value="rubber">Rubber</option>
+        <option value="glow">Glow</option>
+      </select>
+      <button id="apply-edit-btn">✓ Apply Changes</button>
+      <button id="explode-btn">💥 Apply Force</button>
+    </div>
+  </div>
+
+  <!-- HINT -->
+  <div id="hint">
+    <kbd>Drag</kbd> Orbit &nbsp; <kbd>Scroll</kbd> Zoom<br>
+    <kbd>Click</kbd> Select Object &nbsp; <kbd>Space</kbd> Pause
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.158.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.158.0/examples/jsm/",
+    "cannon-es": "https://cdn.jsdelivr.net/gh/KLA6/cannon-es-umd@v0.20.0/cannon-es.umd.js"
+  }
+}
+</script>
+
+<script src="https://cdn.jsdelivr.net/gh/KLA6/cannon-es-umd@v0.20.0/cannon-es.umd.js"></script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const CANNON = window.CANNON;
+
+// ═══════════════════════════════════════════
+//  PASSWORD GATE
+// ═══════════════════════════════════════════
+const CORRECT_PW = '52Ciadwj####';
+const pwInput = document.getElementById('pw-input');
+const pwBtn   = document.getElementById('pw-btn');
+const pwErr   = document.getElementById('pw-err');
+const pwOverlay = document.getElementById('pw-overlay');
+const mainUI    = document.getElementById('main-ui');
+
+function tryUnlock() {
+  if (pwInput.value === CORRECT_PW) {
+    pwOverlay.style.transition = 'opacity 0.6s';
+    pwOverlay.style.opacity = '0';
+    setTimeout(() => {
+      pwOverlay.style.display = 'none';
+      mainUI.style.display = 'block';
+      initScene();
+    }, 600);
+  } else {
+    pwErr.textContent = 'Incorrect password. Try again.';
+    pwInput.classList.add('error');
+    setTimeout(() => pwInput.classList.remove('error'), 500);
+  }
+}
+pwBtn.addEventListener('click', tryUnlock);
+pwInput.addEventListener('keydown', e => { if (e.key === 'Enter') tryUnlock(); });
+
+// ═══════════════════════════════════════════
+//  COLOR PRESETS
+// ═══════════════════════════════════════════
+const PRESETS = ['#5b8cff','#a78bfa','#34d399','#f59e0b','#f87171','#fb923c','#e879f9','#ffffff','#64748b'];
+const presetsEl = document.getElementById('color-presets');
+const colorPick = document.getElementById('color-pick');
+
+PRESETS.forEach(c => {
+  const d = document.createElement('div');
+  d.className = 'color-preset';
+  d.style.background = c;
+  d.dataset.color = c;
+  d.addEventListener('click', () => {
+    colorPick.value = c;
+    document.querySelectorAll('.color-preset').forEach(x => x.classList.remove('active'));
+    d.classList.add('active');
+  });
+  presetsEl.appendChild(d);
+});
+
+// ═══════════════════════════════════════════
+//  MAIN SCENE INIT
+// ═══════════════════════════════════════════
+function initScene() {
+
+  // ── DOM refs ──
+  const container = document.getElementById('canvas-container');
+  const objCountEl = document.getElementById('obj-count');
+  const fpsEl      = document.getElementById('fps-val');
+  const dtEl       = document.getElementById('dt-val');
+
+  const MAX_OBJECTS = 50;
+  let paused = false;
+  let selectedMesh = null;
+  const objects = []; // {mesh, body, shape, size, matType}
+
+  // ── Renderer ──
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  container.appendChild(renderer.domElement);
+
+  // ── Scene ──
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x070a14);
+  scene.fog = new THREE.FogExp2(0x070a14, 0.028);
+
+  // ── Camera ──
+  const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 200);
+  camera.position.set(0, 8, 18);
+
+  // ── OrbitControls ──
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.maxPolarAngle = Math.PI / 2 - 0.04;
+  controls.minDistance = 4;
+  controls.maxDistance = 50;
+  controls.target.set(0, 2, 0);
+
+  // ── Lights ──
+  const ambient = new THREE.AmbientLight(0x1a2040, 1.2);
+  scene.add(ambient);
+
+  const sun = new THREE.DirectionalLight(0xffffff, 2.5);
+  sun.position.set(8, 18, 10);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.near = 0.5;
+  sun.shadow.camera.far = 80;
+  sun.shadow.camera.left = -20;
+  sun.shadow.camera.right = 20;
+  sun.shadow.camera.top = 20;
+  sun.shadow.camera.bottom = -20;
+  sun.shadow.bias = -0.001;
+  scene.add(sun);
+
+  const fillLight = new THREE.PointLight(0x3050ff, 1.2, 30);
+  fillLight.position.set(-8, 6, -6);
+  scene.add(fillLight);
+
+  const rimLight = new THREE.PointLight(0xa78bfa, 0.8, 25);
+  rimLight.position.set(10, 8, -8);
+  scene.add(rimLight);
+
+  // Accent point lights on floor
+  const accentA = new THREE.PointLight(0x5b8cff, 0.6, 15);
+  accentA.position.set(-7, 0.5, 0);
+  scene.add(accentA);
+  const accentB = new THREE.PointLight(0xf59e0b, 0.5, 15);
+  accentB.position.set(7, 0.5, 0);
+  scene.add(accentB);
+
+  // ── Physics World ──
+  const world = new CANNON.World();
+  world.gravity.set(0, -12, 0);
+  world.broadphase = new CANNON.SAPBroadphase(world);
+  world.allowSleep = true;
+
+  const defaultMat = new CANNON.Material('default');
+  const contactMat = new CANNON.ContactMaterial(defaultMat, defaultMat, {
+    friction: 0.4, restitution: 0.35
+  });
+  world.addContactMaterial(contactMat);
+
+  const rubberMat  = new CANNON.Material('rubber');
+  const rubberContact = new CANNON.ContactMaterial(rubberMat, defaultMat, {
+    friction: 0.8, restitution: 0.85
+  });
+  world.addContactMaterial(rubberContact);
+
+  // ── Room ──
+  buildRoom();
+
+  function buildRoom() {
+    const W = 20, H = 10, D = 20;
+    const floorGeo = new THREE.PlaneGeometry(W, D);
+    // checkerboard via grid texture
+    const floorCanvas = document.createElement('canvas');
+    floorCanvas.width = floorCanvas.height = 512;
+    const ctx = floorCanvas.getContext('2d');
+    const cell = 64;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? '#0d1120' : '#111827';
+      ctx.fillRect(x * cell, y * cell, cell, cell);
+    }
+    const floorTex = new THREE.CanvasTexture(floorCanvas);
+    floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
+    floorTex.repeat.set(4, 4);
+
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: floorTex, roughness: 0.85, metalness: 0.15,
+      color: 0x1a2035
+    });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // floor physics
+    const groundBody = new CANNON.Body({ mass: 0, material: defaultMat });
+    groundBody.addShape(new CANNON.Plane());
+    groundBody.quaternion.setFromAxisAngle(new CANNON.Vec3(1,0,0), -Math.PI / 2);
+    world.addBody(groundBody);
+
+    // Walls - visual only (thin box colliders)
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0x0e1525, roughness: 0.9, metalness: 0.1,
+      transparent: true, opacity: 0.45, side: THREE.BackSide
+    });
+
+    const wallDefs = [
+      // [w, h, d, px, py, pz, ry]
+      [W, H, 0.2,  0,  H/2, -D/2,  0],
+      [W, H, 0.2,  0,  H/2,  D/2,  Math.PI],
+      [0.2, H, D, -W/2, H/2, 0,  0],
+      [0.2, H, D,  W/2, H/2, 0,  0],
+    ];
+    wallDefs.forEach(([w, h, d, px, py, pz, ry]) => {
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const mesh = new THREE.Mesh(geo, wallMat);
+      mesh.position.set(px, py, pz);
+      mesh.rotation.y = ry;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+
+      const body = new CANNON.Body({ mass: 0, material: defaultMat });
+      body.addShape(new CANNON.Box(new CANNON.Vec3(w/2, h/2, d/2)));
+      body.position.set(px, py, pz);
+      world.addBody(body);
+    });
+
+    // Grid lines overlay on floor
+    const gridHelper = new THREE.GridHelper(W, 20, 0x1e2d4a, 0x1e2d4a);
+    gridHelper.position.y = 0.01;
+    gridHelper.material.opacity = 0.4;
+    gridHelper.material.transparent = true;
+    scene.add(gridHelper);
+
+    // Ceiling emissive strip lights
+    const stripGeo = new THREE.BoxGeometry(W * 0.8, 0.1, 0.3);
+    const stripMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x8080ff, emissiveIntensity: 0.8 });
+    [-3, 3].forEach(z => {
+      const strip = new THREE.Mesh(stripGeo, stripMat);
+      strip.position.set(0, H - 0.1, z);
+      scene.add(strip);
+      const light = new THREE.PointLight(0x7090ff, 0.5, 20);
+      light.position.set(0, H - 0.5, z);
+      scene.add(light);
+    });
+  }
+
+  // ── Particle system (dust) ──
+  const dustCount = 200;
+  const dustGeo = new THREE.BufferGeometry();
+  const dustPos = new Float32Array(dustCount * 3);
+  for (let i = 0; i < dustCount; i++) {
+    dustPos[i*3]   = (Math.random() - 0.5) * 18;
+    dustPos[i*3+1] = Math.random() * 9;
+    dustPos[i*3+2] = (Math.random() - 0.5) * 18;
+  }
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+  const dustMat = new THREE.PointsMaterial({ color: 0x8899bb, size: 0.05, transparent: true, opacity: 0.5 });
+  const dust = new THREE.Points(dustGeo, dustMat);
+  scene.add(dust);
+
+  // ── THREE Material factory ──
+  function buildThreeMaterial(color, matType) {
+    const c = new THREE.Color(color);
+    switch (matType) {
+      case 'metal':
+        return new THREE.MeshStandardMaterial({
+          color: c, roughness: 0.1, metalness: 0.95,
+          envMapIntensity: 1.5
+        });
+      case 'glass':
+        return new THREE.MeshPhysicalMaterial({
+          color: c, roughness: 0.05, metalness: 0.0,
+          transmission: 0.85, thickness: 0.5, ior: 1.5,
+          transparent: true, opacity: 0.7, envMapIntensity: 1.2
+        });
+      case 'rubber':
+        return new THREE.MeshStandardMaterial({
+          color: c, roughness: 0.95, metalness: 0.0
+        });
+      case 'glow':
+        return new THREE.MeshStandardMaterial({
+          color: c, roughness: 0.4, metalness: 0.1,
+          emissive: c, emissiveIntensity: 0.7
+        });
+      default: // standard
+        return new THREE.MeshStandardMaterial({
+          color: c, roughness: 0.45, metalness: 0.3
+        });
+    }
+  }
+
+  // ── Object factory ──
+  function spawnObject(shapeType, size, color, matType, massVal, position) {
+    if (objects.length >= MAX_OBJECTS) {
+      alert(`Max ${MAX_OBJECTS} objects reached!`); return;
+    }
+
+    let geo, cannonShape;
+    const s = size;
+
+    switch (shapeType) {
+      case 'sphere':
+        geo = new THREE.SphereGeometry(s * 0.5, 28, 28);
+        cannonShape = new CANNON.Sphere(s * 0.5);
+        break;
+      case 'cylinder':
+        geo = new THREE.CylinderGeometry(s * 0.4, s * 0.4, s, 24);
+        cannonShape = new CANNON.Cylinder(s * 0.4, s * 0.4, s, 16);
+        break;
+      default: // cube
+        geo = new THREE.BoxGeometry(s, s, s);
+        cannonShape = new CANNON.Box(new CANNON.Vec3(s/2, s/2, s/2));
+    }
+
+    const mat = buildThreeMaterial(color, matType);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+
+    const physMat = matType === 'rubber' ? rubberMat : defaultMat;
+    const body = new CANNON.Body({ mass: massVal, material: physMat });
+    body.addShape(cannonShape);
+    body.linearDamping  = 0.12;
+    body.angularDamping = 0.12;
+    body.allowSleep = true;
+    body.sleepSpeedLimit = 0.1;
+    body.sleepTimeLimit  = 1.0;
+
+    const pos = position || {
+      x: (Math.random() - 0.5) * 8,
+      y: 8 + Math.random() * 4,
+      z: (Math.random() - 0.5) * 8
+    };
+    body.position.set(pos.x, pos.y, pos.z);
+    body.velocity.set(
+      (Math.random() - 0.5) * 2,
+      0,
+      (Math.random() - 0.5) * 2
+    );
+    world.addBody(body);
+
+    // Glow point light for glow objects
+    let glowLight = null;
+    if (matType === 'glow') {
+      glowLight = new THREE.PointLight(new THREE.Color(color), 1.2, 5);
+      scene.add(glowLight);
+    }
+
+    const obj = { mesh, body, shape: shapeType, size, matType, color, mass: massVal, glowLight };
+    objects.push(obj);
+    updateObjCount();
+    return obj;
+  }
+
+  function removeObject(obj) {
+    scene.remove(obj.mesh);
+    obj.mesh.geometry.dispose();
+    obj.mesh.material.dispose();
+    world.removeBody(obj.body);
+    if (obj.glowLight) scene.remove(obj.glowLight);
+    const idx = objects.indexOf(obj);
+    if (idx !== -1) objects.splice(idx, 1);
+    if (selectedMesh === obj.mesh) {
+      selectedMesh = null;
+      hideInfoPanel();
+    }
+    updateObjCount();
+  }
+
+  function clearAll() {
+    while (objects.length) removeObject(objects[0]);
+    hideInfoPanel();
+  }
+
+  function updateObjCount() {
+    objCountEl.textContent = `Objects: ${objects.length} / ${MAX_OBJECTS}`;
+  }
+
+  // ── Spawn initial objects ──
+  const initDefs = [
+    { shape: 'cube',     size: 1.2, color: '#5b8cff', mat: 'metal',    mass: 2, pos: { x: -3, y: 3, z: -2 } },
+    { shape: 'sphere',   size: 1.0, color: '#34d399', mat: 'rubber',   mass: 1, pos: { x:  0, y: 5, z:  1 } },
+    { shape: 'cylinder', size: 1.1, color: '#f59e0b', mat: 'standard', mass: 1.5, pos: { x:  3, y: 4, z: -1 } },
+    { shape: 'cube',     size: 0.8, color: '#e879f9', mat: 'glow',     mass: 0.8, pos: { x: -1, y: 6, z:  3 } },
+    { shape: 'sphere',   size: 1.4, color: '#ffffff', mat: 'glass',    mass: 3, pos: { x:  2, y: 7, z: -3 } },
+    { shape: 'cylinder', size: 0.7, color: '#f87171', mat: 'metal',    mass: 1, pos: { x: -4, y: 5, z:  2 } },
+  ];
+  initDefs.forEach(d => spawnObject(d.shape, d.size, d.color, d.mat, d.mass, d.pos));
+
+  // ── UI controls ──
+  const sizeRange = document.getElementById('size-range');
+  const sizeVal   = document.getElementById('size-val');
+  const massRange = document.getElementById('mass-range');
+  const massVal   = document.getElementById('mass-val');
+  const shapeSel  = document.getElementById('shape-sel');
+  const matSel    = document.getElementById('mat-sel');
+  const spawnBtn  = document.getElementById('spawn-btn');
+  const clearBtn  = document.getElementById('clear-btn');
+
+  sizeRange.addEventListener('input', () => sizeVal.textContent = parseFloat(sizeRange.value).toFixed(1));
+  massRange.addEventListener('input', () => massVal.textContent = parseFloat(massRange.value).toFixed(1));
+
+  spawnBtn.addEventListener('click', () => {
+    spawnObject(shapeSel.value, parseFloat(sizeRange.value), colorPick.value, matSel.value, parseFloat(massRange.value));
+  });
+
+  clearBtn.addEventListener('click', () => {
+    if (confirm('Remove all spawned objects?')) clearAll();
+  });
+
+  // ── Info panel ──
+  const infoPanel = document.getElementById('info-panel');
+  const infoShape = document.getElementById('info-shape');
+  const infoMass  = document.getElementById('info-mass');
+  const infoMat   = document.getElementById('info-mat');
+  const infoSize  = document.getElementById('info-size');
+  const infoVel   = document.getElementById('info-vel');
+  const infClose  = document.getElementById('info-close');
+  const editColor = document.getElementById('edit-color');
+  const editMat   = document.getElementById('edit-mat');
+  const applyBtn  = document.getElementById('apply-edit-btn');
+  const explodeBtn= document.getElementById('explode-btn');
+
+  let selectedObj = null;
+  const raycaster  = new THREE.Raycaster();
+  const pointer    = new THREE.Vector2();
+
+  function showInfoPanel(obj) {
+    selectedObj = obj;
+    const v = obj.body.velocity;
+    const spd = Math.sqrt(v.x*v.x + v.y*v.y + v.z*v.z).toFixed(2);
+    infoShape.textContent = obj.shape;
+    infoMass.textContent  = obj.mass.toFixed(1) + ' kg';
+    infoMat.textContent   = obj.matType;
+    infoSize.textContent  = obj.size.toFixed(1);
+    infoVel.textContent   = spd + ' m/s';
+    editColor.value = obj.color;
+    editMat.value   = obj.matType;
+    infoPanel.classList.add('visible');
+  }
+
+  function hideInfoPanel() {
+    selectedObj = null;
+    infoPanel.classList.remove('visible');
+    if (selectedMesh) {
+      selectedMesh.material.emissiveIntensity = selectedMesh._origEmissive ?? 0;
+      selectedMesh = null;
+    }
+  }
+
+  infClose.addEventListener('click', hideInfoPanel);
+
+  applyBtn.addEventListener('click', () => {
+    if (!selectedObj) return;
+    const newColor = editColor.value;
+    const newMat   = editMat.value;
+    selectedObj.color  = newColor;
+    selectedObj.matType = newMat;
+    const newThreeMat = buildThreeMaterial(newColor, newMat);
+    selectedObj.mesh.material.dispose();
+    selectedObj.mesh.material = newThreeMat;
+    if (selectedObj.glowLight) {
+      selectedObj.glowLight.color.set(newColor);
+    }
+    if (newMat === 'glow' && !selectedObj.glowLight) {
+      selectedObj.glowLight = new THREE.PointLight(new THREE.Color(newColor), 1.2, 5);
+      scene.add(selectedObj.glowLight);
+    }
+    showInfoPanel(selectedObj);
+  });
+
+  explodeBtn.addEventListener('click', () => {
+    if (!selectedObj) return;
+    selectedObj.body.wakeUp();
+    selectedObj.body.applyImpulse(
+      new CANNON.Vec3(
+        (Math.random()-0.5)*30,
+        15 + Math.random()*10,
+        (Math.random()-0.5)*30
+      ),
+      new CANNON.Vec3(0,0,0)
+    );
+  });
+
+  // ── Raycasting ──
+  function getCanvasMeshes() {
+    return objects.map(o => o.mesh);
+  }
+
+  function onPointerDown(e) {
+    // Only raycast if not interacting with UI
+    if (e.target !== renderer.domElement) return;
+
+    const rect = renderer.domElement.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    pointer.x = ((clientX - rect.left) / rect.width)  * 2 - 1;
+    pointer.y = -((clientY - rect.top)  / rect.height) * 2 + 1;
+
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(getCanvasMeshes());
+
+    if (hits.length > 0) {
+      const hitMesh = hits[0].object;
+      const obj = objects.find(o => o.mesh === hitMesh);
+      if (obj) {
+        // deselect previous
+        if (selectedMesh && selectedMesh !== hitMesh) {
+          selectedMesh.material.emissiveIntensity = selectedMesh._origEmissive ?? 0;
+        }
+        selectedMesh = hitMesh;
+        selectedMesh._origEmissive = hitMesh.material.emissiveIntensity || 0;
+        hitMesh.material.emissiveIntensity = Math.max(hitMesh.material.emissiveIntensity ?? 0, 0.35);
+        if (!hitMesh.material.emissive || hitMesh.material.emissive.r + hitMesh.material.emissive.g + hitMesh.material.emissive.b === 0) {
+          hitMesh.material.emissive = new THREE.Color(obj.color);
+          hitMesh.material.emissiveIntensity = 0.25;
+        }
+        showInfoPanel(obj);
+        controls.enabled = false;
+        setTimeout(() => controls.enabled = true, 200);
+      }
+    } else {
+      hideInfoPanel();
+    }
+  }
+
+  renderer.domElement.addEventListener('pointerdown', onPointerDown);
+  renderer.domElement.addEventListener('touchstart',  onPointerDown, { passive: true });
+
+  // ── Keyboard ──
+  document.addEventListener('keydown', e => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      paused = !paused;
+    }
+  });
+
+  // ── Resize ──
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // ── FPS tracking ──
+  let lastTime = performance.now();
+  let frameCount = 0;
+  let fps = 60;
+
+  // ── Animate ──
+  const clock = new THREE.Clock();
+  const fixedStep = 1 / 60;
+
+  function animate() {
+    requestAnimationFrame(animate);
+
+    const now = performance.now();
+    frameCount++;
+    if (now - lastTime >= 500) {
+      fps = Math.round(frameCount * 1000 / (now - lastTime));
+      frameCount = 0;
+      lastTime = now;
+      fpsEl.textContent = fps;
+    }
+
+    const delta = Math.min(clock.getDelta(), 0.05);
+    dtEl.textContent = (delta * 1000).toFixed(1);
+
+    if (!paused) {
+      world.step(fixedStep, delta, 3);
+    }
+
+    // Sync physics → threejs
+    objects.forEach(obj => {
+      obj.mesh.position.copy(obj.body.position);
+      obj.mesh.quaternion.copy(obj.body.quaternion);
+      if (obj.glowLight) {
+        obj.glowLight.position.copy(obj.body.position);
+      }
+    });
+
+    // Update velocity in info panel if selected
+    if (selectedObj && infoPanel.classList.contains('visible')) {
+      const v = selectedObj.body.velocity;
+      const spd = Math.sqrt(v.x*v.x + v.y*v.y + v.z*v.z).toFixed(2);
+      infoVel.textContent = spd + ' m/s';
+    }
+
+    // Animate dust
+    const dp = dustGeo.attributes.position;
+    for (let i = 0; i < dustCount; i++) {
+      dp.array[i*3+1] += 0.003;
+      if (dp.array[i*3+1] > 9) dp.array[i*3+1] = 0;
+    }
+    dp.needsUpdate = true;
+
+    // Subtle fill light animation
+    fillLight.intensity = 1.1 + Math.sin(Date.now() * 0.001) * 0.15;
+
+    controls.update();
+    renderer.render(scene, camera);
+  }
+
+  animate();
+}
+</script>
+</body>
+</html>
